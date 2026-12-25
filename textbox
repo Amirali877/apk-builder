@@ -1,1 +1,145 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>سازنده APK</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+    background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);
+    min-height:100vh;display:flex;align-items:center;justify-content:center;
+    padding:20px;color:#1f2937}
+  .container{background:#fff;border-radius:20px;box-shadow:0 20px 60px rgba(0,0,0,.3);
+    width:100%;max-width:480px;padding:32px}
+  h1{font-size:22px;text-align:center;margin-bottom:6px;color:#4c1d95}
+  .subtitle{text-align:center;color:#6b7280;font-size:13px;margin-bottom:24px}
+  .field{margin-bottom:16px}
+  label{display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:6px}
+  input,select{width:100%;padding:11px 14px;border:1.5px solid #e5e7eb;
+    border-radius:10px;font-size:14px;font-family:inherit}
+  input:focus,select:focus{outline:none;border-color:#7c3aed}
+  input[type="file"]{padding:8px;background:#f9fafb;cursor:pointer}
+  .hint{font-size:11px;color:#9ca3af;margin-top:4px}
+  button[type="submit"]{width:100%;padding:13px;
+    background:linear-gradient(135deg,#7c3aed 0%,#5b21b6 100%);
+    color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;
+    cursor:pointer;margin-top:8px}
+  button[type="submit"]:disabled{opacity:.6;cursor:not-allowed}
+  .status{margin-top:20px;padding:14px;border-radius:10px;font-size:13px;
+    display:none;text-align:center}
+  .status.show{display:block}
+  .status.building{background:#fef3c7;color:#92400e}
+  .status.done{background:#d1fae5;color:#065f46}
+  .status.error{background:#fee2e2;color:#991b1b}
+  .status a{color:#065f46;font-weight:700;text-decoration:underline;
+    display:inline-block;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>سازنده APK</h1>
+  <p class="subtitle">پروژه HTML خود را به اپ اندرویدی تبدیل کنید</p>
+  <form id="form">
+    <div class="field">
+      <label>فایل پروژه (ZIP) *</label>
+      <input type="file" id="htmlZip" accept=".zip" required>
+      <div class="hint">فایل ZIP با index.html در ریشه</div>
+    </div>
+    <div class="field">
+      <label>آیکون اپ (اختیاری)</label>
+      <input type="file" id="icon" accept="image/png,image/jpeg">
+    </div>
+    <div class="field">
+      <label>نام اپ *</label>
+      <input type="text" id="appName" placeholder="فروشگاه من" required>
+    </div>
+    <div class="field">
+      <label>نام پکیج *</label>
+      <input type="text" id="packageName" placeholder="com.example.myapp" required dir="ltr">
+    </div>
+    <div class="field">
+      <label>نسخه *</label>
+      <input type="text" id="versionName" value="1.0" required dir="ltr">
+    </div>
+    <div class="field">
+      <label>کد نسخه *</label>
+      <input type="number" id="versionCode" value="1" required dir="ltr">
+    </div>
+    <div class="field">
+      <label>جهت صفحه</label>
+      <select id="orientation">
+        <option value="auto">خودکار</option>
+        <option value="portrait">عمودی</option>
+        <option value="landscape">افقی</option>
+      </select>
+    </div>
+    <button type="submit" id="btn">ساخت APK</button>
+  </form>
+  <div id="status" class="status"></div>
+</div>
+<script>
+const form = document.getElementById('form');
+const btn = document.getElementById('btn');
+const statusEl = document.getElementById('status');
 
+form.onsubmit = async (e) => {
+  e.preventDefault();
+  btn.disabled = true;
+  setStatus('building', 'در حال آپلود...');
+  const fd = new FormData();
+  fd.append('htmlZip', document.getElementById('htmlZip').files[0]);
+  const icon = document.getElementById('icon').files[0];
+  if (icon) fd.append('icon', icon);
+  fd.append('appName', document.getElementById('appName').value);
+  fd.append('packageName', document.getElementById('packageName').value);
+  fd.append('versionName', document.getElementById('versionName').value);
+  fd.append('versionCode', document.getElementById('versionCode').value);
+  fd.append('orientation', document.getElementById('orientation').value);
+  fd.append('backgroundColor', '#7c3aed');
+  try {
+    const res = await fetch('/api/build', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'خطا');
+    poll(data.jobId);
+  } catch (err) {
+    setStatus('error', 'خطا: ' + err.message);
+    btn.disabled = false;
+  }
+};
+
+function setStatus(type, text, isHtml) {
+  statusEl.className = 'status show ' + type;
+  if (isHtml) statusEl.innerHTML = text;
+  else statusEl.textContent = text;
+}
+
+async function poll(jobId) {
+  setStatus('building', 'در حال ساخت APK...');
+  while (true) {
+    await new Promise(r => setTimeout(r, 3000));
+    try {
+      const res = await fetch('/api/status/' + jobId);
+      const job = await res.json();
+      if (job.status === 'done') {
+        setStatus('done',
+          'APK آماده است!<br><a href="/api/download/' + jobId + '">دانلود ' + job.apkFilename + '</a>',
+          true);
+        btn.disabled = false;
+        return;
+      }
+      if (job.status === 'failed') {
+        setStatus('error', 'خطا: ' + (job.error || 'نامشخص'));
+        btn.disabled = false;
+        return;
+      }
+    } catch (err) {
+      setStatus('error', 'خطای شبکه');
+      btn.disabled = false;
+      return;
+    }
+  }
+}
+</script>
+</body>
+</html>
